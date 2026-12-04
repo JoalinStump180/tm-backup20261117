@@ -13,8 +13,7 @@
     'use strict';
         var currentURL='currurl';
 var lastURL='lasturl';
-        var myaccountprefix = "myaccount - ";
-    var lastprefix = "";
+
 try{
 
 
@@ -82,35 +81,63 @@ const ERR = (...args) => {
     // =====================================================
 
 
+        var myaccountprefix = "myaccount - ";
+    var lastprefix = "";
+const PREFIX_RULES = [
+    { prefix: "hol - ",    patterns: ["kuraki mai", "holptbjdd", "nile farcell"] },
+    { prefix: "martin - ", patterns: ["martin guptile", "guptilemartin"] },
+    { prefix: "archi - ",  patterns: ["nathan lowry", "archibald flowers","archibaldflowers"] }
 
-    function findStrings2(str) {
-        try {
-            return (document.body?.innerText || "").toLowerCase().includes(str.toLowerCase()) ||
-                   window.location.href.toLowerCase().includes(str.toLowerCase());
-        } catch {
-            return window.location.href.toLowerCase().includes(str.toLowerCase());
+];
+
+function getEarliestPrefix() {
+    let bodyText = "";
+    try {
+        bodyText = (document.body?.textContent || "").toLowerCase();
+    } catch {
+        bodyText = "";
+    }
+    const urlText = window.location.href.toLowerCase();
+
+    let bestIndex = Infinity;
+    let matchedPrefix = null;
+
+    for (const rule of PREFIX_RULES) {
+        for (const rawPattern of rule.patterns) {
+            const pattern = rawPattern.toLowerCase();
+
+            // Check earliest occurrence in body text and URL
+            const bodyIdx = bodyText ? bodyText.indexOf(pattern) : -1;
+            const urlIdx = urlText.indexOf(pattern);
+
+            const candidates = [bodyIdx, urlIdx].filter((idx) => idx !== -1);
+            if (candidates.length === 0) continue;
+
+            const earliestForPattern = Math.min(...candidates);
+            if (earliestForPattern < bestIndex) {
+                bestIndex = earliestForPattern;
+                matchedPrefix = rule.prefix;
+            }
         }
     }
 
-    function refreshPrefix() {
-        lastprefix = myaccountprefix;
-        if (findStrings2("martin guptile") || findStrings2("guptilemartin")) {
-            myaccountprefix = "martin - ";
-        }
-        if (findStrings2("nathan lowry") || findStrings2("archibaldflowers")) {
-            myaccountprefix = "archi - ";
-        }
-        if (findStrings2("kuraki mai") || findStrings2("holptbjdd") || findStrings2("nile farcell")) {
-            myaccountprefix = "hol - ";
-        }
+    return matchedPrefix;
+}
+
+function refreshPrefix() {
+    lastprefix = myaccountprefix;
+    const nextPrefix = getEarliestPrefix();
+    if (nextPrefix !== null) {
+        myaccountprefix = nextPrefix;
     }
+}
 
     function getShortsUploader2() {
         const shortsLink = document.querySelector('a[href*="/@"][href*="/shorts"]');
         const watchPageLink = document.querySelector('#owner #channel-name a[href^="/@"], #owner #channel-name a[href^="/channel/"]');
         const targetLink = shortsLink || watchPageLink;
 
-        if (!targetLink) return null;
+        if (!targetLink) return "";
 
         const href = targetLink.getAttribute('href');
         const match = href.match(/(@[^/?#]+|\/channel\/[a-zA-Z0-9_-]+)/);
@@ -215,6 +242,8 @@ const ERR = (...args) => {
 
     function updateTitle() {
         //if (isPaused) return;
+
+        //myalert(2, `in updateTitle, myaccountprefix is ${myaccountprefix}`);
          lastURL=currentURL;
         try {
             trackRun();
@@ -239,7 +268,7 @@ const ERR = (...args) => {
             const title3 = document.querySelector('title')?.textContent.trim() ?? "";
 
             refreshPrefix();
-            if (lastprefix && lastprefix !== myaccountprefix) {
+            if (lastprefix && myaccountprefix) {
                 document.title = document.title.replaceAll(lastprefix, myaccountprefix);
             }
 
@@ -249,13 +278,13 @@ const ERR = (...args) => {
                         const title1 = document.querySelector('h1.ytd-watch-metadata')?.textContent.trim() ?? "";
                         const title2 = document.querySelector('yt-dynamic-text-view-model.ytPageHeaderViewModelTitle:nth-child(2) > h1:nth-child(1)')?.textContent.trim() ?? "";
                         const uploader1 = decodeURI(uploaderElement?.textContent.slice(0, 25) ?? "");
-                        const uploader2 = decodeURI(getShortsUploader2() ?? "");
+                        let uploader2 = decodeURI(getShortsUploader2() ?? "");
 
                         if (window.location.href.includes('/watch')) {
                            if (lastURL!==currentURL||!document.title.includes('@')) document.title = `${formattedTime} ${uploader1}${uploader2} ---- ${myaccountprefix}${title1}[${formattedDate}]   ${currentURL}`.sanitizeWindowsFilename();
                         }
                         if (window.location.href.includes('youtube.com/short')) {
-                          if (!document.title.includes('----'))   document.title = `${uploader2} ---- ${title2}[${formattedDate}]   ${currentURL}`.sanitizeWindowsFilename();
+                         if ( (lastURL!==currentURL) || (!document.title.includes('----'))   document.title = `${uploader2} ---- ${title2}[${formattedDate}]   ${currentURL}`.sanitizeWindowsFilename();
                         }
                     } else if (window.location.href.includes('www.youtube.com/@') || window.location.href.includes('www.youtube.com/channel')) {
                         if (!document.title.includes('playlist') && !document.title.includes('ytc_usermainpage')) {
@@ -450,4 +479,35 @@ const ERR = (...args) => {
         console.error('[MyScript] failed to start:', err);
         alert('[MyScript] failed to start:\n' + (err && err.stack || err));
     }
+
+
+function myalert(seconds, text) {
+  const box = document.createElement("div");
+  box.textContent = text;
+  Object.assign(box.style, {
+    position: "fixed",
+    right: "12px",
+    bottom: "12px",
+    zIndex: "2147483647",
+    background: "#111",
+    color: "#fff",
+    padding: "8px 12px",
+    borderRadius: "6px"
+  });
+  // stack if several are open
+  const open = document.querySelectorAll(".myalert").length;
+  box.className = "myalert";
+  box.style.bottom = (12 + open * 40) + "px";
+  document.documentElement.appendChild(box);
+
+  if (seconds === -1) {
+    const ok = document.createElement("button");
+    ok.textContent = "OK";
+    ok.onclick = () => box.remove();
+    box.appendChild(ok);
+  } else {
+    setTimeout(() => box.remove(), seconds * 1000);
+  }
+}
+
 })();
