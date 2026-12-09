@@ -641,6 +641,7 @@ function getOrCreateConsoleBox() {
   win._savedHeight = saved.height || "30vh";
 
   Object.assign(win.style, {
+    userSelect: "text",
     position: "fixed",
     left: clampedLeft,
     top: clampedTop,
@@ -858,13 +859,28 @@ function appendConsoleEntry(win, count, ts, rawText) {
 
 const MAX_BOXES = 15; // max boxes on a single page at once
 
+function cleanAlertText(text) {
+  return String(text)
+    .replace(/\r\n/g, "\n")
+    .replace(/\n[ \t\u00A0\u200B\uFEFF]*\n+/g, "\n")
+    .trim();
+}
+ //cleanAlertText2 will merge all the english words 
+function cleanAlertText2(text) {
+  return String(text)
+    .split(/\r\n|[\n\r\u2028\u2029]/)
+    .map(line => line.replace(/[\s\u00A0\u200B\uFEFF]+/g, "").trim())
+    .filter(line => line.length > 0)
+    .join("\n");
+}
 function myalert(seconds, ...args) {
 
 
 globalThis.__myalertCount = (globalThis.__myalertCount || 0) + 1;
   const count = globalThis.__myalertCount;
   const ts = formatTs();
-  const text = formatArgsText(args);
+  //const text = formatArgsText(args);
+const text = cleanAlertText(formatArgsText(args));
 
   if (seconds === -1) {
     const win = getOrCreateConsoleBox();

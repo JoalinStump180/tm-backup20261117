@@ -137,7 +137,7 @@ function refreshPrefix() {
         const watchPageLink = document.querySelector('#owner #channel-name a[href^="/@"], #owner #channel-name a[href^="/channel/"]');
         const targetLink = shortsLink || watchPageLink;
 
-        if (!targetLink) return "";
+        if (!targetLink) return null;
 
         const href = targetLink.getAttribute('href');
         const match = href.match(/(@[^/?#]+|\/channel\/[a-zA-Z0-9_-]+)/);
@@ -281,20 +281,26 @@ function refreshPrefix() {
                         let uploader2 = decodeURI(getShortsUploader2() ?? "");
 
                         if (window.location.href.includes('/watch')) {
-                           if (lastURL!==currentURL||!document.title.includes('@')) document.title = `${formattedTime} ${uploader1}${uploader2} ---- ${myaccountprefix}${title1}[${formattedDate}]   ${currentURL}`.sanitizeWindowsFilename();
+                           if (lastURL!==currentURL||!document.title.includes('@')) document.title = `${formattedDate} ${formattedTime} ${myaccountprefix} ${uploader1}${uploader2} ----${title1}[${formattedDate}]   ${currentURL}`.sanitizeWindowsFilename();
                         }
                         if (window.location.href.includes('youtube.com/short')) {
-                         if ( (lastURL!==currentURL) || (!document.title.includes('----'))   document.title = `${uploader2} ---- ${title2}[${formattedDate}]   ${currentURL}`.sanitizeWindowsFilename();
+                          if (1) {
+                              uploader2 = decodeURI(getShortsUploader2() ?? "");
+                              document.title = `${uploader2} ---- ${title2}[${formattedDate}]   ${currentURL}`.sanitizeWindowsFilename();
+
+                          }
                         }
                     } else if (window.location.href.includes('www.youtube.com/@') || window.location.href.includes('www.youtube.com/channel')) {
+                        let uploader2 = decodeURI(getShortsUploader2() ?? "");
                         if (!document.title.includes('playlist') && !document.title.includes('ytc_usermainpage')) {
                             const t = document.querySelector('title');
                             if (t) {
-                               if (lastURL!==currentURL||!document.title.includes('----'))  document.title = t.textContent + ` ytc_usermainpage ---- ${formattedDate}   ${currentURL}`.sanitizeWindowsFilename();
+                               if (lastURL!==currentURL||!document.title.includes('----'))  document.title = ` ${uploader2} ----${t.textContent} + ytc_usermainpage  ${formattedDate}   ${currentURL}`.sanitizeWindowsFilename();
                             }
                         }
                     } else {
-                       if (lastURL!==currentURL||!document.title.includes('----'))  document.title = `${title3} ---- ${myaccountprefix}${formattedDate}   ${currentURL}`.sanitizeWindowsFilename();
+                        let uploader2 = decodeURI(getShortsUploader2() ?? "");
+                       if (lastURL!==currentURL||!document.title.includes('----'))  document.title =  ` ${uploader2}----${title3}  ${myaccountprefix}${formattedDate}   ${currentURL}`.sanitizeWindowsFilename();
                     }
                 }
             }

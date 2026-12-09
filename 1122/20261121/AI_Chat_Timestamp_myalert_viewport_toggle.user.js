@@ -84,7 +84,7 @@
     host.includes('grok') || host === 'x.com' ? 'grok' :
     (host.includes('chatgpt') || host.includes('openai')) ? 'chatgpt' :
     null;
-  if (!platform) return;
+  //if (!platform) return;
 
   // CSS for Independent Layer
   const style = document.createElement('style');
@@ -172,6 +172,7 @@
     } else {
       found.push(...queryAllDeep('[data-message-author-role="user"]'));
       found.push(...queryAllDeep("[data-testid='user-message']"));
+        found.push(...queryAllDeep("mat-card.from-user-message-card-content"));
     }
     const seen = new Set();
     return found.filter((el) => {

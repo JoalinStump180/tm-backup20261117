@@ -1,6 +1,6 @@
 
 // ==UserScript==
-// @name         My Global Helpers Old
+// @name         My Global Helpers
 // @namespace    http://tampermonkey.net/
 // @version      1.0
 // @description  Make my functions available in every tab's console
@@ -471,100 +471,59 @@ function findStrings(searchString, caseSensitive = false) {
 
 
 
-function createSecretToggle(options = {}) {
-    const {
-        secret = 'yttitle',
-        getButtonText = () => 'Logs',
-        onShow = () => {},
-        onHide = () => {},
-        left = '8px',
-        top = '8px'
-    } = options;
+//const secretToggle = secretToggleEl(panel, {    secret: "zzvv"});
+function secretToggleEl(el, options = {}) {
+    if (!el) return null;
+    const secret = String(options.secret || "zzvv").toLowerCase();
+    const onShow = options.onShow || (() => {});
+    const onHide = options.onHide || (() => {});
+    let keyBuffer = "";
 
-    let keyBuffer = '';
-    let button = null;
-    let lastKey = '';
-    let lastKeyTime = 0;
-    const DEBOUNCE_MS = 40;
-
-    function isTypingTarget(el) {
-        if (!el || el === document || el === window) return false;
-        const tag = (el.tagName || '').toLowerCase();
-        return tag === 'input' || tag === 'textarea' ||
-               el.isContentEditable || el.getAttribute?.('contenteditable') === 'true';
+    function isTypingTarget(target) {
+        if (!target || target === document || target === window) return false;
+        const tag = (target.tagName || "").toLowerCase();
+        return tag === "input" || tag === "textarea" ||
+               target.isContentEditable || target.getAttribute?.("contenteditable") === "true";
     }
 
-    function createButton() {
-        if (button) return;
-        button = document.createElement('button');
-        button.textContent = getButtonText();
-        button.style.cssText = `
-            position:fixed !important;
-            left:${left} !important;
-            top:${top} !important;
-            z-index:2147483647 !important;
-            padding:6px 12px !important;
-            background:#111 !important;
-            color:#fff !important;
-            border:none !important;
-            border-radius:4px !important;
-            font:12px/1.2 sans-serif !important;
-            cursor:pointer !important;
-        `;
-        (document.body || document.documentElement).appendChild(button);
-        onShow(button);
+    function isVisible() {
+        return el.style.display !== "none";
     }
 
-    function removeButton() {
-        if (!button) return;
-        button.remove();
-        button = null;
-        onHide();
+    function show() {
+        el.style.display = "";
+        onShow(el);
+    }
+
+    function hide() {
+        el.style.display = "none";
+        onHide(el);
+    }
+
+    function toggle() {
+        if (isVisible()) hide();
+        else show();
     }
 
     function onKey(e) {
-        const key = (e.key || '').toLowerCase();
-        if (key.length !== 1) return;
-
-        const now = Date.now();
-
-        // ---- debounce ----
-        if (key === lastKey && (now - lastKeyTime) < DEBOUNCE_MS) {
-            return;   // ignore duplicate keydown
-        }
-        lastKey = key;
-        lastKeyTime = now;
-        // ------------------
-
-        if (isTypingTarget(e.target)) {
-            keyBuffer = '';
-            return;
-        }
-
-        keyBuffer = (keyBuffer + key).slice(-30);
-
-        if (keyBuffer.includes(secret.toLowerCase())) {
-            button ? removeButton() : createButton();
-            keyBuffer = '';
+        if (e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return;
+        if (!e.key || e.key.length !== 1) return;
+        keyBuffer = (keyBuffer + e.key.toLowerCase()).slice(-secret.length);
+        if (keyBuffer === secret) {
+            keyBuffer = "";
+            toggle();
         }
     }
 
-    document.addEventListener('keydown', onKey, true);
-    window.addEventListener('keydown', onKey, true);
-
-    return { show: createButton, hide: removeButton };
-
-
-
-
-
-
-
+    document.addEventListener("keydown", onKey, true);
+    return { show, hide, toggle };
 }
+
 
 function formatTs(date = new Date()) {
   const pad = n => String(n).padStart(2, "0");
   return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
 function getMyAlertHost() {
   let host = document.getElementById("myalert-host");
   if (host && host.isConnected) return host;
@@ -587,7 +546,6 @@ function getMyAlertHost() {
   (document.body || document.documentElement).appendChild(host);
   return host;
 }
-
 function formatArgsText(args) {
   return args.map(item => {
     if (typeof item === "object" && item !== null) {
@@ -600,8 +558,25 @@ function formatArgsText(args) {
     return String(item);
   }).join(" ");
 }
+const CONSOLE_STATE_KEY = `myalert_console_state_${location.host}`;
 
-function makeDraggable(win, handle) {
+function loadConsoleState() {
+  try {
+    const raw = localStorage.getItem(CONSOLE_STATE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveConsoleState(patch) {
+  try {
+    const prev = loadConsoleState() || {};
+    localStorage.setItem(CONSOLE_STATE_KEY, JSON.stringify({ ...prev, ...patch }));
+  } catch {}
+}
+
+function makeDraggable(win, handle, onDragEnd) {
   let dragging = false;
   let startX = 0;
   let startY = 0;
@@ -631,32 +606,53 @@ function makeDraggable(win, handle) {
   });
 
   window.addEventListener("mouseup", () => {
+    if (!dragging) return;
     dragging = false;
+    const rect = win.getBoundingClientRect();
+    if (onDragEnd) onDragEnd({ left: `${Math.round(rect.left)}px`, top: `${Math.round(rect.top)}px` });
   });
 }
 
+
 function getOrCreateConsoleBox() {
   let win = document.getElementById("myalert-console");
-  if (win && win.isConnected) return win;
+  if (win && win.isConnected) {
+    win.style.display = "flex";
+    const logArea = win.querySelector(".myalert-console-log");
+    if (logArea && logArea.style.display !== "none") {
+      logArea.scrollTop = logArea.scrollHeight;
+    }
+    return win;
+  }
+
+  const saved = loadConsoleState() || {};
+  const clampedLeft = saved.left
+    ? `${Math.max(0, Math.min(window.innerWidth - 80, parseFloat(saved.left)))}px`
+    : "12px";
+  const clampedTop = saved.top
+    ? `${Math.max(0, Math.min(window.innerHeight - 40, parseFloat(saved.top)))}px`
+    : "30vh";
 
   win = document.createElement("div");
   win.id = "myalert-console";
   win.className = "myalert-console";
   win._lines = [];
   win._maxLines = 1000;
+  win._savedHeight = saved.height || "30vh";
 
   Object.assign(win.style, {
+       userSelect: "text",
     position: "fixed",
-    left: "12px",
-    top: "30vh",
-    width: "calc(50vw - 16px)",
-    height: "30vh",
+    left: clampedLeft,
+    top: clampedTop,
+    width: saved.width || "calc(50vw - 16px)",
+    height: saved.height || "30vh",
     minWidth: "240px",
-    minHeight: "120px",
+    minHeight: "32px",
     maxWidth: "calc(100vw - 12px)",
     maxHeight: "calc(100vh - 12px)",
     resize: "both",
-    overflow: "hidden", // required by CSS so `resize` works on the box
+    overflow: "hidden",
     zIndex: "2147483647",
     background: "#111",
     color: "#fff",
@@ -688,15 +684,30 @@ function getOrCreateConsoleBox() {
   btns.style.display = "flex";
   btns.style.gap = "6px";
 
+  const btnStyle = {
+    background: "#333",
+    color: "#fff",
+    border: "1px solid #555",
+    borderRadius: "4px",
+    padding: "0 6px",
+    cursor: "pointer"
+  };
+
+  const minBtn = document.createElement("button");
+  minBtn.type = "button";
+  minBtn.className = "myalert-min-btn";
+  minBtn.textContent = "−";
+  Object.assign(minBtn.style, btnStyle);
+
   const clearBtn = document.createElement("button");
   clearBtn.type = "button";
   clearBtn.textContent = "clear";
-  clearBtn.style.cursor = "pointer";
+  Object.assign(clearBtn.style, btnStyle);
 
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
   closeBtn.textContent = "×";
-  closeBtn.style.cursor = "pointer";
+  Object.assign(closeBtn.style, btnStyle);
 
   const logArea = document.createElement("div");
   logArea.className = "myalert-console-log";
@@ -708,27 +719,98 @@ function getOrCreateConsoleBox() {
     overflowWrap: "anywhere"
   });
 
+  minBtn.onclick = () => {
+    const isCollapsed = logArea.style.display === "none";
+    if (isCollapsed) {
+      logArea.style.display = "";
+      win.style.height = win._savedHeight || "30vh";
+      win.style.resize = "both";
+      minBtn.textContent = "−";
+      logArea.scrollTop = logArea.scrollHeight;
+    } else {
+      win._savedHeight = `${Math.round(win.getBoundingClientRect().height)}px`;
+      logArea.style.display = "none";
+      win.style.height = "auto";
+      win.style.resize = "none";
+      minBtn.textContent = "+";
+    }
+  };
+
   clearBtn.onclick = () => {
     win._lines = [];
     logArea.replaceChildren();
   };
-  closeBtn.onclick = () => win.remove();
 
-  btns.append(clearBtn, closeBtn);
+  closeBtn.onclick = () => {
+    win.style.display = "none";
+  };
+
+  btns.append(minBtn, clearBtn, closeBtn);
   bar.append(title, btns);
   win.append(bar, logArea);
-  makeDraggable(win, bar);
+  makeDraggable(win, bar, (pos) => saveConsoleState(pos));
+
+  if (typeof ResizeObserver !== "undefined") {
+    const ro = new ResizeObserver(() => {
+      if (!win.isConnected || logArea.style.display === "none") return;
+      const rect = win.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const size = {
+          width: `${Math.round(rect.width)}px`,
+          height: `${Math.round(rect.height)}px`
+        };
+        win._savedHeight = size.height;
+        saveConsoleState(size);
+      }
+    });
+    ro.observe(win);
+  }
 
   (document.body || document.documentElement).appendChild(win);
   return win;
+}
+
+function setDupBadge(entry) {
+  if (!entry.dupBadge) {
+    const badge = document.createElement("span");
+    badge.className = "myalert-dup-count";
+    Object.assign(badge.style, {
+      display: "inline-block",
+      marginRight: "6px",
+      padding: "0 5px",
+      borderRadius: "999px",
+      background: "#374151",
+      color: "#f3f4f6",
+      fontSize: "11px",
+      lineHeight: "1.3"
+    });
+    entry.dupBadge = badge;
+    entry.row.prepend(badge);
+  }
+  entry.dupBadge.textContent = `×${entry.dupCount}`;
 }
 
 function appendConsoleEntry(win, count, ts, rawText) {
   const logArea = win.querySelector(".myalert-console-log");
   if (!logArea) return;
 
-  // Split incoming entry into lines so total lines in the console stay <= 1000
-  const incomingLines = String(rawText).split(/\r?\n/);
+  const normalizedText = String(rawText);
+  const lastEntry = win._lines[win._lines.length - 1];
+
+  if (lastEntry && lastEntry.text === normalizedText) {
+    lastEntry.dupCount += 1;
+    setDupBadge(lastEntry);
+
+    const tsEl = lastEntry.row.querySelector(".myalert-console-ts");
+    if (tsEl) tsEl.textContent = `[${ts}] `;
+
+    logArea.scrollTop = logArea.scrollHeight;
+    return;
+  }
+
+  const incomingLines = normalizedText.split(/\r?\n/);
+  const rowsCreated = [];
+
   incomingLines.forEach((lineText, idx) => {
     const row = document.createElement("div");
     row.className = "myalert-console-line";
@@ -736,11 +818,12 @@ function appendConsoleEntry(win, count, ts, rawText) {
     if (idx === 0) {
       const counterEl = document.createElement("span");
       counterEl.textContent = `#${count} `;
-      counterEl.style.color = "#facc15"; // yellow
+      counterEl.style.color = "#facc15";
 
       const tsEl = document.createElement("span");
+      tsEl.className = "myalert-console-ts";
       tsEl.textContent = `[${ts}] `;
-      tsEl.style.color = "#4ade80"; // green
+      tsEl.style.color = "#4ade80";
 
       row.append(counterEl, tsEl);
     }
@@ -749,13 +832,22 @@ function appendConsoleEntry(win, count, ts, rawText) {
     msgEl.textContent = lineText;
     row.append(msgEl);
 
-    win._lines.push(row);
     logArea.appendChild(row);
+    rowsCreated.push(row);
+  });
+
+  win._lines.push({
+    row: rowsCreated[0],
+    extraRows: rowsCreated.slice(1),
+    text: normalizedText,
+    dupCount: 1,
+    dupBadge: null
   });
 
   while (win._lines.length > win._maxLines) {
     const oldest = win._lines.shift();
-    oldest?.remove();
+    oldest?.row?.remove();
+    oldest?.extraRows?.forEach(r => r.remove());
   }
 
   logArea.scrollTop = logArea.scrollHeight;
@@ -765,8 +857,24 @@ function appendConsoleEntry(win, count, ts, rawText) {
 
 
 
-
 const MAX_BOXES = 15; // max boxes on a single page at once
+
+    function cleanAlertText(text) {
+  return String(text)
+    .replace(/\r\n/g, "\n")
+    .replace(/\n[ \t\u00A0\u200B\uFEFF]*\n+/g, "\n")
+    .trim();
+}
+    //cleanAlertText2 will concat all english words !
+    function cleanAlertText2(text) {
+  return String(text)
+    .split(/\r\n|[\n\r\u2028\u2029]/)
+    .map(line => line.replace(/[\s\u00A0\u200B\uFEFF]+/g, "").trim())
+    .filter(line => line.length > 0)
+    .join("\n");
+}
+
+
 
 function myalert(seconds, ...args) {
 
@@ -774,7 +882,8 @@ function myalert(seconds, ...args) {
 globalThis.__myalertCount = (globalThis.__myalertCount || 0) + 1;
   const count = globalThis.__myalertCount;
   const ts = formatTs();
-  const text = formatArgsText(args);
+  //const text = formatArgsText(args);
+    const text = cleanAlertText(formatArgsText(args));
 
   if (seconds === -1) {
     const win = getOrCreateConsoleBox();
@@ -786,10 +895,19 @@ globalThis.__myalertCount = (globalThis.__myalertCount || 0) + 1;
 
 
   const MAX_LINES = 10;
-  const lines = String(text).split(/\r?\n/);
-  const keptText = lines.length > MAX_LINES
-    ? lines.slice(-MAX_LINES).join("\n")
-    : lines.join("\n");
+  //const lines = String(text).split(/\r?\n/);
+
+    let lines = String(text)
+  .split(/\r?\n/)
+  .filter(line => line.trim() !== "");
+
+    const keptText = String(text)
+  .split(/\r?\n/)
+  .map(line => line.trim())
+  .filter(Boolean)
+  .join("\n");
+
+  if (0)   keptText = lines.length > MAX_LINES     ? lines.slice(-MAX_LINES).join("\n")    : lines.join("\n");
 
   const box = document.createElement("div");
   box.className = "myalert";
@@ -848,7 +966,7 @@ globalThis.__myalertCount = (globalThis.__myalertCount || 0) + 1;
 
 
     // Put them on the page global scope
-    const funcs = {myalert, createSecretToggle, myFunc1, myFunc2,scanComments ,scanComments2 ,findStrings ,findStrings1,findStrings2, textdown};
+    const funcs = {myalert, secretToggleEl, myFunc1, myFunc2,scanComments ,scanComments2 ,findStrings ,findStrings1,findStrings2, textdown};
 
     for (const [name, fn] of Object.entries(funcs)) {
         if (!globalThis[name]) {

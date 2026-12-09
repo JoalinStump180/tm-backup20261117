@@ -14,6 +14,9 @@
   const KEY = "pointer-watch-props-v1";
   const POS_KEY = "pointer-watch-pos-v1";
   const MIN_KEY = "pointer-watch-min-v1";
+  const WIDTH_KEY = "pointer-watch-width-v1";
+  let wrapWidth = 72;
+  try { wrapWidth = parseInt(GM_getValue(WIDTH_KEY, "72"), 10) || 72; } catch (_) {}
   const DEFAULT_WATCH = [
     ".value",
     "text",
@@ -51,11 +54,13 @@
     const ancestors = [];
     for (let n = el; n && n !== document.documentElement; n = nextAncestor(n)) {
       if (!(n instanceof Element)) continue;
-
+      
       let part = n.localName;
       if (n.id) {
         part += "#" + n.id;
       }
+      const tid = n.getAttribute && n.getAttribute("data-testid");
+      if (tid) part += '[data-testid="' + tid + '"]';
       if (n.className && typeof n.className === "string") {
         const classes = n.className.trim().split(/\s+/).filter(Boolean);
         if (classes.length > 0) {
@@ -66,7 +71,32 @@
     }
     // Reverse so root is at the top, indented hierarchically
     ancestors.reverse();
-    return ancestors.map((item, idx) => "  ".repeat(idx) + "└─ " + item).join("\n");
+    const MAX = wrapWidth; // soft wrap width (user adjustable)
+    return ancestors.map((item, idx) => {
+      const indent = "  ".repeat(idx);
+      const prefix = indent + "└─ ";
+      const hang = " ".repeat(prefix.length); // hanging indent matches depth
+      if (prefix.length + item.length <= MAX) {
+        return prefix + item;
+      }
+      // wrap the item part with hanging indent
+      const lines = [];
+      let rest = item;
+      let first = true;
+      while (rest.length) {
+        const limit = first ? Math.max(20, MAX - prefix.length) : Math.max(20, MAX - hang.length);
+        let chunk = rest.slice(0, limit);
+        // try to break at a reasonable char if possible
+        if (rest.length > limit) {
+          const br = Math.max(chunk.lastIndexOf("."), chunk.lastIndexOf("-"), chunk.lastIndexOf("_"), chunk.lastIndexOf("["));
+          if (br > 10) chunk = rest.slice(0, br + 1);
+        }
+        lines.push((first ? prefix : hang) + chunk);
+        rest = rest.slice(chunk.length);
+        first = false;
+      }
+      return lines.join("\n");
+    }).join("\n");
   }
 
   function liveText(el) {
@@ -79,9 +109,96 @@
   }
   const extraFns = { somefunc1: somefunc1, chain: chain };
 
+function matchGlob(val, pat) {
+  if (!val || !pat) return false;
+  if (pat.startsWith("*") && pat.endsWith("*") && pat.length > 1) {
+    return val.includes(pat.slice(1, -1));
+  }
+  if (pat.endsWith("*")) return val.startsWith(pat.slice(0, -1));
+  if (pat.startsWith("*")) return val.endsWith(pat.slice(1));
+  return val === pat;
+}
+
+
+
+  function buildSelector(el) {
+    if (!el || !(el instanceof Element)) return "";
+    let sel = el.localName;
+    if (el.id) sel += "#" + CSS.escape(el.id);
+    const cls = (el.getAttribute("class") || "").trim().split(/\s+/).filter(Boolean);
+    if (cls.length) sel += "." + cls.map(c => CSS.escape(c)).join(".");
+    const tid = el.getAttribute("data-testid");
+    if (tid) sel += `[data-testid="${CSS.escape(tid)}"]`;
+    return sel;
+  }
+
+  function richMatch(el, kind, name, value) {
+    // Collect interesting text (prefer attachment-like filenames)
+    const texts = [];
+    const seen = new Set();
+    const add = (t) => {
+      t = (t || "").replace(/\s+/g, " ").trim();
+      if (t && t.length < 200 && !seen.has(t)) { seen.add(t); texts.push(t); }
+    };
+    add(liveText(el));
+    // also look inside for typical attachment chip texts
+    el.querySelectorAll && el.querySelectorAll("[data-testid*='chip'], [class*='chip'], [class*='attachment']").forEach(c => add(liveText(c)));
+    const textPart = texts.length ? " | text: " + texts.slice(0, 3).map(t => JSON.stringify(t)).join(", ") : "";
+    const sel = buildSelector(el);
+    return `${kind}=${JSON.stringify(name)} value=${JSON.stringify(value)}${textPart} | qs: ${sel}`;
+  }
+
   function evalTerm(el, raw) {
     const term = String(raw || "").trim();
     if (!term || !el) return "";
+    
+    // ---- #attr or #*glob* or #attr:valueGlob ----
+    if (term.startsWith("#")) {
+      let rest = term.slice(1).trim();
+      let attrGlob = rest, valGlob = "";
+      const colon = rest.indexOf(":");
+      if (colon !== -1) {
+        attrGlob = rest.slice(0, colon).trim();
+        valGlob = rest.slice(colon + 1).trim();
+      }
+      if (!attrGlob) return "";
+      for (let n = el; n && n !== document.documentElement; n = nextAncestor(n)) {
+        if (!(n instanceof Element)) continue;
+        const attrs = n.getAttributeNames ? n.getAttributeNames() : [];
+        for (const a of attrs) {
+          if (!matchGlob(a, attrGlob)) continue;
+          const val = n.getAttribute(a) || "";
+          if (valGlob && !matchGlob(val, valGlob)) continue;
+          return richMatch(n, "attr", a, val);
+        }
+      }
+      return "";
+    }
+
+    // ---- .class or .*glob* ----
+    if (term.startsWith(".")) {
+      const glob = term.slice(1).trim();
+      if (!glob) return "";
+      for (let n = el; n && n !== document.documentElement; n = nextAncestor(n)) {
+        if (!(n instanceof Element)) continue;
+        const rawCls = n.getAttribute("class") || "";
+        const hits = rawCls.trim().split(/\s+/).filter(c => matchGlob(c, glob));
+        if (hits.length) {
+          return richMatch(n, "class", hits.join(" "), hits.join(" "));
+        }
+      }
+      return "";
+    }
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     const fnName = term.replace(/\(\)\s*$/, "");
     if (extraFns[fnName]) {
       try { return extraFns[fnName](el); }
@@ -102,7 +219,7 @@
     const key = term.toLowerCase();
     if (key === "text") return liveText(el) || (btn.textContent || "").trim();
     if (key === "type") return btn.type || el.getAttribute("type") || "";
-    if (key === "testid" || key === "data-testid") return btn.getAttribute("data-testid") || "";
+    if (key === "testid" || key === "data-testid") return evalTerm(el, "#data-testid") || evalTerm(el, "#*testid*") || "";
     if (key === "aria-label" || key === "aria") return btn.getAttribute("aria-label") || "";
     if (key === "iscontenteditable") return !!el.isContentEditable;
     if (key === "iseditable") return isEditable(el);
@@ -135,12 +252,11 @@
     borderRadius: "6px",
     padding: "0",
       resize: "both",     // <-- Allows dragging the edges to resize
-    overflow: "auto"    // <-- Required for resize to work properly
+    overflow: "auto",    // <-- Required for resize to work properly
+    maxHeight: "90vh"
   });
   try {
-    const pos2 = JSON.parse(GM_getValue(POS_KEY, "") || "null");
-      console.log('pl:pos2',pos2);
-      console.log('pl:pos2',pos2);
+    const pos = JSON.parse(GM_getValue(POS_KEY, "") || "null");
     if (pos && Number.isFinite(pos.left) && Number.isFinite(pos.top)) {
       panel.style.left = pos.left + "px";
       panel.style.top = pos.top + "px";
@@ -158,7 +274,7 @@
     background: "rgba(255,255,255,.12)"
   });
   const title = document.createElement("span");
-
+  
   function updateTitleBar() {
     if (isPaused) {
       title.textContent = `pointer watch [pause: ${lastElementInfo}]`;
@@ -215,17 +331,61 @@ const body = document.createElement("div");
   });
   input.addEventListener("mousedown", (e) => e.stopPropagation());
 
-  const out = document.createElement("div");
-  out.style.marginTop = "6px";
-  out.style.pointerEvents = "auto";
-  out.style.whiteSpace = "pre-wrap";
-  out.style.overflowWrap = "anywhere";
-  out.style.flex = "1 1 auto";
-  out.style.minHeight = "0";
-  out.style.overflow = "auto";
-  body.append(input, out);
-
-const SIZE_KEY = "pointer-watch-size-v4";
+const out = document.createElement("div");
+out.style.marginTop = "6px";
+out.style.pointerEvents = "auto";
+out.style.userSelect = "text";
+out.style.webkitUserSelect = "text";
+out.style.maxHeight = "90vh";
+out.style.whiteSpace = "pre-wrap";
+out.style.overflowWrap = "anywhere";
+out.style.flex = "1 1 auto";
+out.style.minHeight = "0";
+out.style.overflow = "auto";
+out.addEventListener("mousedown", (e) => e.stopPropagation());
+const ctrl = document.createElement("div");
+Object.assign(ctrl.style, {
+  display: "flex",
+  gap: "12px",
+  margin: "4px 0 2px",
+  fontSize: "11px",
+  userSelect: "none"
+});
+const wrapLbl = document.createElement("label");
+const wrapCb = document.createElement("input");
+wrapCb.type = "checkbox";
+wrapCb.checked = true;
+wrapLbl.append(wrapCb, document.createTextNode(" wrap"));
+const scrollLbl = document.createElement("label");
+const scrollCb = document.createElement("input");
+scrollCb.type = "checkbox";
+scrollCb.checked = true;
+scrollLbl.append(scrollCb, document.createTextNode(" auto-scroll"));
+const widthLbl = document.createElement("label");
+const widthInput = document.createElement("input");
+widthInput.type = "number";
+widthInput.min = "30";
+widthInput.max = "200";
+widthInput.value = wrapWidth;
+widthInput.style.width = "52px";
+widthInput.style.marginLeft = "4px";
+widthInput.style.background = "rgba(255,255,255,.1)";
+widthInput.style.color = "#fff";
+widthInput.style.border = "1px solid rgba(255,255,255,.3)";
+widthInput.style.borderRadius = "3px";
+widthInput.addEventListener("input", () => {
+  const v = parseInt(widthInput.value, 10);
+  if (Number.isFinite(v) && v >= 30) {
+    wrapWidth = v;
+    try { GM_setValue(WIDTH_KEY, String(v)); } catch (_) {}
+  }
+});
+widthInput.addEventListener("mousedown", (e) => e.stopPropagation());
+widthLbl.append(document.createTextNode("width"), widthInput);
+ctrl.append(wrapLbl, scrollLbl, widthLbl);
+body.append(input, ctrl, out);
+  
+const SIZE_KEY = "pointer-watch-size-v1";
 let savedSize = null;
 try { savedSize = JSON.parse(GM_getValue(SIZE_KEY, "") || "null"); } catch (_) {}
 
@@ -265,9 +425,9 @@ function applyMin() {
     }
     try { GM_setValue(MIN_KEY, minimized); } catch (_) {}
   }
-
-
-
+  
+  
+  
   minBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     minimized = !minimized;
@@ -331,10 +491,10 @@ function applyMin() {
     if (isPaused) return; // Skip fetching when paused
     if (panel.contains(e.target)) return;
     const el = document.elementFromPoint(e.clientX, e.clientY);
-    if (!el || panel.contains(el)) {
-      out.textContent = "(none)";
+    if (!el || panel.contains(el)) { 
+      out.textContent = "(none)"; 
       lastElementInfo = "(none)";
-      return;
+      return; 
     }
     const tag = el.tagName.toLowerCase();
     const id = el.id ? "#" + el.id : "";
@@ -352,10 +512,28 @@ function applyMin() {
       catch (err) { val = "ERR " + err.message; }
       lines.push(name + " = " + val);
     }
-    out.style.whiteSpace = "pre-wrap";
-    out.style.overflowWrap = "anywhere";
+    const doWrap = wrapCb.checked;
+    out.style.whiteSpace = doWrap ? "pre-wrap" : "pre";
+    out.style.overflowWrap = doWrap ? "anywhere" : "normal";
+    out.style.wordBreak = doWrap ? "break-all" : "normal";
     out.style.overflow = "auto";
     out.textContent = lines.join("\n");
+if (scrollCb.checked) {
+    out.scrollTop = out.scrollHeight;
+}
+if (0)    if (scrollCb.checked) {
+  if (!doWrap) out.scrollLeft = 0;
+  requestAnimationFrame(() => {
+    out.scrollTop = out.scrollHeight;
+    requestAnimationFrame(() => {
+      out.scrollTop = out.scrollHeight;
+    });
+  });
+}
+   if (0) if (scrollCb.checked) {
+      out.scrollTop = out.scrollHeight;
+      out.scrollLeft = out.scrollWidth;
+    }
     panel.style.background = isEditable(el) && isVisible(el)
       ? "rgba(0,90,0,.88)" : "rgba(0,0,0,.8)";
   }, true);
